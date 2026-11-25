@@ -76,6 +76,7 @@ def load_standard_defaults():
 			added += 1
 
 	if added:
+		doc.enabled = 1
 		doc.flags.ignore_permissions = True
 		doc.save()
 		frappe.publish_realtime("child_table_preview_settings_updated")
@@ -103,13 +104,14 @@ def ensure_default_rules_if_empty(doc):
 			added = True
 
 	if added:
+		doc.enabled = 1
 		doc.flags.ignore_permissions = True
 		doc.save()
 	return added
 
 
 @frappe.whitelist()
-def get_parent_doctype(child_table: str):
+def get_parent_doctype(child_table: str | None = None):
 	"""Returns the parent DocType using this child table."""
 	if not child_table:
 		return ""
