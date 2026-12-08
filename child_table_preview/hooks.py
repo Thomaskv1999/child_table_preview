@@ -4,7 +4,7 @@ app_publisher = "Thomas K V"
 app_description = "Instant, searchable hover previews for Frappe & ERPNext child tables"
 app_email = "thomaskv@faircodetech.com"
 app_license = "mit"
-app_logo_url = "/assets/child_table_preview/logo.png"
+app_logo_url = "/assets/child_table_preview/images/logo.png"
 
 # Apps
 # ------------------
@@ -96,8 +96,7 @@ app_include_js = "/assets/child_table_preview/js/child_table_preview.js"
 # Installation
 # ------------
 
-# before_install = "child_table_preview.install.before_install"
-# after_install = "child_table_preview.install.after_install"
+after_install = "child_table_preview.child_table_preview.doctype.child_table_preview_settings.child_table_preview_settings.after_install"
 
 # Uninstallation
 # ------------

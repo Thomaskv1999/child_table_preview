@@ -42,10 +42,8 @@ frappe.ui.form.on("Child Table Preview Settings", {
 		});
 	},
 
-	after_save(frm) {
-		if (frappe.realtime) {
-			frappe.realtime.publish("child_table_preview_settings_updated", {});
-		}
+	after_save() {
+		$(document).trigger("child_table_preview_settings_updated");
 		frappe.show_alert({
 			message: __("Preview settings saved. Rules refreshed."),
 			indicator: "green",
@@ -151,21 +149,12 @@ frappe.ui.form.on("Child Table Preview Rule", {
 				});
 			}
 
-			// Realtime filtering of checkboxes as user types in search bar
 			const search_field = dialog.get_field("search_fields");
 			if (search_field && search_field.$input) {
-				search_field.$input.on("input keyup", function () {
+				search_field.$input.on("input", function () {
 					filter_checkboxes($(this).val());
 				});
 			}
-
-			dialog.$wrapper.on(
-				"input keyup",
-				"input[data-fieldname='search_fields'], .frappe-control[data-fieldname='search_fields'] input",
-				function () {
-					filter_checkboxes($(this).val());
-				}
-			);
 		});
 	},
 });

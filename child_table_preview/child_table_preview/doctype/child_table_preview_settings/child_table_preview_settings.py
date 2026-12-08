@@ -2,6 +2,7 @@
 # For license information, please see license.txt
 
 import frappe
+from frappe import _
 from frappe.model.document import Document
 
 DEFAULT_PREVIEW_RULES = [
@@ -49,19 +50,44 @@ DEFAULT_PREVIEW_RULES = [
 
 
 class ChildTablePreviewSettings(Document):
+	def validate(self):
+		seen = set()
+		for rule in self.preview_rules or []:
+			if rule.fields:
+				fields = [f.strip() for f in rule.fields.split(",") if f.strip()]
+				rule.fields = ", ".join(dict.fromkeys(fields))
+
+			key = (rule.child_table, (rule.parent_doctype or "").strip())
+			if key in seen:
+				frappe.throw(
+					_("Duplicate preview rule for {0} ({1}).").format(
+						rule.child_table, rule.parent_doctype or _("Any Parent DocType")
+					)
+				)
+			seen.add(key)
+
 	def on_update(self):
-		frappe.publish_realtime("child_table_preview_settings_updated")
+		frappe.publish_realtime("child_table_preview_settings_updated", after_commit=True)
 
 
-@frappe.whitelist()
-def load_standard_defaults():
-	"""Loads standard default rules for installed DocTypes."""
+def after_install():
+	"""Seed default preview rules on initial app installation."""
 	doc = frappe.get_doc("Child Table Preview Settings")
-	existing_tables = {r.child_table for r in (doc.preview_rules or []) if r.child_table}
+	if not doc.preview_rules:
+		_append_default_rules(doc)
+
+
+def _append_default_rules(doc):
+	existing = {
+		(r.child_table, (r.parent_doctype or "").strip())
+		for r in (doc.preview_rules or [])
+		if r.child_table
+	}
 
 	added = 0
 	for rule in DEFAULT_PREVIEW_RULES:
-		if rule["child_table"] in existing_tables:
+		key = (rule["child_table"], rule["parent_doctype"])
+		if key in existing:
 			continue
 		if frappe.db.exists("DocType", rule["child_table"]):
 			doc.append(
@@ -77,82 +103,38 @@ def load_standard_defaults():
 
 	if added:
 		doc.enabled = 1
-		doc.flags.ignore_permissions = True
-		doc.save()
-		frappe.publish_realtime("child_table_preview_settings_updated")
+		doc.save(ignore_permissions=True)
 
-	return {"added": added, "total": len(doc.preview_rules or [])}
-
-
-def ensure_default_rules_if_empty(doc):
-	"""Auto-populates standard rules if settings document is completely empty."""
-	if doc.preview_rules:
-		return False
-
-	added = False
-	for rule in DEFAULT_PREVIEW_RULES:
-		if frappe.db.exists("DocType", rule["child_table"]):
-			doc.append(
-				"preview_rules",
-				{
-					"child_table": rule["child_table"],
-					"parent_doctype": rule["parent_doctype"],
-					"fields": rule["fields"],
-					"enabled": 1,
-				},
-			)
-			added = True
-
-	if added:
-		doc.enabled = 1
-		doc.flags.ignore_permissions = True
-		doc.save()
 	return added
 
 
 @frappe.whitelist()
-def get_parent_doctype(child_table: str | None = None):
-	"""Returns the parent DocType using this child table."""
-	if not child_table:
-		return ""
-	match = frappe.db.get_value(
-		"DocField",
-		{"fieldtype": "Table", "options": child_table},
-		"parent",
-		order_by="creation asc",
-	)
-	return match or ""
+def load_standard_defaults():
+	"""Append standard ERPNext child table rules for DocTypes present on this site."""
+	frappe.has_permission("Child Table Preview Settings", "write", throw=True)
+	doc = frappe.get_doc("Child Table Preview Settings")
+	added = _append_default_rules(doc)
+
+	if added:
+		frappe.publish_realtime("child_table_preview_settings_updated", after_commit=True)
+
+	return {"added": added, "total": len(doc.preview_rules or [])}
 
 
 @frappe.whitelist()
 def get_preview_settings():
-	try:
-		doc = frappe.get_doc("Child Table Preview Settings", ignore_permissions=True)
-
-		# Auto-seed standard rules on fresh installs
-		if not doc.preview_rules:
-			try:
-				ensure_default_rules_if_empty(doc)
-			except Exception:
-				pass
-
-		if not doc.enabled:
-			return []
-
-		return [
-			{
-				"child_table": r.child_table,
-				"parent_doctype": (r.parent_doctype or "").strip(),
-				"fields": [
-					f.strip()
-					for f in (r.fields or "").split(",")
-					if f.strip()
-				],
-				"enabled": r.enabled,
-			}
-			for r in (doc.preview_rules or [])
-			if r.enabled and r.child_table
-		]
-
-	except Exception:
+	"""Return active preview rules for desk clients."""
+	doc = frappe.get_cached_doc("Child Table Preview Settings")
+	if not doc.enabled:
 		return []
+
+	return [
+		{
+			"child_table": r.child_table,
+			"parent_doctype": (r.parent_doctype or "").strip(),
+			"fields": [f.strip() for f in (r.fields or "").split(",") if f.strip()],
+			"enabled": r.enabled,
+		}
+		for r in (doc.preview_rules or [])
+		if r.enabled and r.child_table
+	]
