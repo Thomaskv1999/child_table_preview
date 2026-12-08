@@ -4,6 +4,7 @@
 (function () {
 	const IMAGE_EXT_RE = /\.(png|jpe?g|gif|webp|svg|bmp|ico)($|\?)/i;
 	const SAFE_URL_RE = /^(\/(?!\/)|https?:\/\/|data:image\/)/i;
+	const HTML_TAG_RE = /<\/?(?:div|p|br|span|ul|ol|li|b|strong|i|em|u|h[1-6]|blockquote|pre|table|tr|td|th|a)\b[^>]*>/i;
 	const IMAGE_KEY_CANDIDATES = ["image", "item_image", "thumbnail", "photo", "picture", "attach_image"];
 	const NON_VALUE_FIELDTYPES = new Set([
 		"Section Break",
@@ -257,9 +258,23 @@
 	}
 
 	function stripHtmlText(htmlStr) {
-		const temp = document.createElement("div");
-		temp.innerHTML = htmlStr;
-		return (temp.textContent || temp.innerText || "").trim();
+		let text = String(htmlStr || "");
+		// Run up to 2 passes so both raw HTML and entity-escaped HTML (e.g. &lt;p&gt;) are stripped cleanly
+		for (let i = 0; i < 2; i++) {
+			const prepared = text
+				.replace(/<br\s*\/?>/gi, "\n")
+				.replace(/<\/(?:p|div|li|h[1-6]|tr|blockquote)>/gi, "\n");
+			const temp = document.createElement("div");
+			temp.innerHTML = prepared;
+			text = (temp.textContent || temp.innerText || "")
+				.replace(/\u00a0/g, " ")
+				.replace(/\n{3,}/g, "\n\n")
+				.trim();
+			if (!HTML_TAG_RE.test(text) && !text.includes("ql-editor")) {
+				break;
+			}
+		}
+		return text;
 	}
 
 	function formatValue(val, df, doc) {
@@ -283,8 +298,11 @@
 			return stripHtmlText(formatted) || String(val);
 		}
 
-		if (df && (df.fieldtype === "Text Editor" || df.fieldtype === "HTML Editor")) {
-			return stripHtmlText(String(val)) || String(val);
+		if (
+			(df && (df.fieldtype === "Text Editor" || df.fieldtype === "HTML Editor")) ||
+			(typeof val === "string" && (val.includes("ql-editor") || HTML_TAG_RE.test(val)))
+		) {
+			return stripHtmlText(String(val));
 		}
 
 		if (df && (df.fieldtype === "Date" || df.fieldtype === "Datetime") && frappe.datetime) {
@@ -502,15 +520,16 @@
 
 			const isImage = hasVal ? isImageField(val, df) : false;
 			const formattedVal = hasVal ? formatValue(val, df, item) : "-";
-			if (isConfigured && isImage && !formattedVal) {
+			if (isConfigured && formattedVal === "") {
 				return;
 			}
 
+			const displayVal = formattedVal || "-";
 			allFields.push({
 				fieldname: fname,
 				label: getFieldLabel(fname, df),
-				value: formattedVal || "-",
-				raw_value: hasVal ? String(val) : "-",
+				value: displayVal,
+				raw_value: isImage ? String(val) : displayVal,
 				is_image: isImage && Boolean(formattedVal),
 				is_configured: isConfigured,
 			});
