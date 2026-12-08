@@ -67,7 +67,7 @@ class ChildTablePreviewSettings(Document):
 			seen.add(key)
 
 	def on_update(self):
-		frappe.publish_realtime("child_table_preview_settings_updated", after_commit=True)
+		frappe.publish_realtime("child_table_preview_settings_updated", room="all", after_commit=True)
 
 
 def after_install():
@@ -116,7 +116,7 @@ def load_standard_defaults():
 	added = _append_default_rules(doc)
 
 	if added:
-		frappe.publish_realtime("child_table_preview_settings_updated", after_commit=True)
+		frappe.publish_realtime("child_table_preview_settings_updated", room="all", after_commit=True)
 
 	return {"added": added, "total": len(doc.preview_rules or [])}
 

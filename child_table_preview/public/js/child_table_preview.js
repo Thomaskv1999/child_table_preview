@@ -121,14 +121,20 @@
 		);
 	}
 
+	function getRowForm(rowElement) {
+		const gridRow = rowElement ? $(rowElement).data("grid_row") : null;
+		return gridRow?.frm || gridRow?.grid?.frm || null;
+	}
+
 	function isRowEditorOpen(rowElement) {
+		const frm = getRowForm(rowElement);
 		if (
 			$(".grid-row-open").length > 0 ||
 			$(".form-in-grid:visible").length > 0 ||
 			$("#freeze:visible").length > 0 ||
 			$(".modal.show:visible").length > 0 ||
 			(frappe.ui?.form?.get_open_grid_form && frappe.ui.form.get_open_grid_form()) ||
-			(window.cur_frm && window.cur_frm.cur_grid)
+			(frm && frm.cur_grid)
 		) {
 			return true;
 		}
@@ -277,7 +283,7 @@
 		return text;
 	}
 
-	function formatValue(val, df, doc) {
+	function formatValue(val, df, doc, frm) {
 		if (val === undefined || val === null || val === "") {
 			return "";
 		}
@@ -294,7 +300,9 @@
 		}
 
 		if (df && df.fieldtype === "Currency" && frappe.format) {
-			const formatted = frappe.format(val, df, {}, doc || cur_frm?.doc);
+			const currencySource =
+				doc && df.options && !doc[df.options] && frm?.doc?.[df.options] ? frm.doc : doc || frm?.doc;
+			const formatted = frappe.format(val, df, {}, currencySource);
 			return stripHtmlText(formatted) || String(val);
 		}
 
@@ -312,7 +320,7 @@
 		return String(val);
 	}
 
-	function getChildDoctype(rowElement, rowName) {
+	function getChildDoctype(rowElement, rowName, frm) {
 		const gridRow = $(rowElement).data("grid_row");
 		if (gridRow?.doc?.doctype) {
 			return gridRow.doc.doctype;
@@ -322,8 +330,8 @@
 		}
 
 		const fieldname = $(rowElement).closest("[data-fieldname]").attr("data-fieldname");
-		if (fieldname && cur_frm && cur_frm.fields_dict[fieldname]?.df?.options) {
-			return cur_frm.fields_dict[fieldname].df.options;
+		if (fieldname && frm && frm.fields_dict[fieldname]?.df?.options) {
+			return frm.fields_dict[fieldname].df.options;
 		}
 
 		if (_preview_rules && rowName) {
@@ -337,9 +345,8 @@
 		return null;
 	}
 
-	function findMatchingRule(childDoctype) {
+	function findMatchingRule(childDoctype, parentDoctype) {
 		const rules = _preview_rules || [];
-		const parentDoctype = cur_frm?.doctype;
 
 		if (parentDoctype) {
 			const exact = rules.find(
@@ -433,18 +440,21 @@
 		const rowName = $(rowElement).attr("data-name");
 		if (!rowName) return;
 
-		const childDoctype = getChildDoctype(rowElement, rowName);
+		const gridRow = $(rowElement).data("grid_row");
+		const frm = gridRow?.frm || gridRow?.grid?.frm || null;
+
+		const childDoctype = getChildDoctype(rowElement, rowName, frm);
 		if (!childDoctype) return;
 
-		const rule = findMatchingRule(childDoctype);
+		const item = (gridRow && gridRow.doc) || locals[childDoctype]?.[rowName];
+		if (!item) return;
+
+		const parentDoctype = frm?.doctype || item.parenttype || gridRow?.parent_df?.parent || "";
+		const rule = findMatchingRule(childDoctype, parentDoctype);
 		if (!rule || !rule.enabled) {
 			closePreview();
 			return;
 		}
-
-		const gridRow = $(rowElement).data("grid_row");
-		const item = (gridRow && gridRow.doc) || locals[childDoctype]?.[rowName];
-		if (!item) return;
 
 		const existing = document.querySelector(".child-hover-preview");
 		if (existing && existing.dataset.rowName === rowName) {
@@ -454,7 +464,7 @@
 			existing.remove();
 		}
 
-		const cacheKey = `${cur_frm?.doctype || ""}::${childDoctype}`;
+		const cacheKey = `${parentDoctype}::${childDoctype}`;
 		let availableDocfields = _meta_cache[cacheKey];
 		if (!availableDocfields) {
 			availableDocfields =
@@ -519,7 +529,7 @@
 			}
 
 			const isImage = hasVal ? isImageField(val, df) : false;
-			const formattedVal = hasVal ? formatValue(val, df, item) : "-";
+			const formattedVal = hasVal ? formatValue(val, df, item, frm) : "-";
 			if (isConfigured && formattedVal === "") {
 				return;
 			}
